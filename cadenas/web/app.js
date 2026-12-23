@@ -5,6 +5,7 @@ const ESTADOS = {PENDING: "pendiente", IN_PROGRESS: "en marcha", COMPLETED: "lis
 let catalogo;
 const borradores = {}; // entrada de cada cadena, para no perderla al cambiar de pestaña
 const marcha = {};     // última petición de cada cadena
+const heredado = {};   // textos (título, post…) que se conservan al continuar desde un resultado
 
 // Crea elementos siempre con texto, nunca con HTML: los datos vienen de fuera.
 function el(tag, attrs = {}, ...hijos) {
@@ -50,9 +51,16 @@ function linea(c, pasos) {
 
 // ---------- Playground ----------
 
-function campo(c, f, valores, cambia) {
+const ruta = (o, r) => r.split(".").reduce((v, k) => v?.[k], o);
+
+function campo(c, f, valores, cambia, limpiar) {
   const id = "campo-" + f.nombre;
-  const poner = v => { if (v === "" || v == null) delete valores[f.nombre]; else valores[f.nombre] = v; cambia(); };
+  const poner = v => {
+    if (v === "" || v == null) delete valores[f.nombre]; else valores[f.nombre] = v;
+    // Un guion o una voz de antes ya no valen: sin esto se pagaría un vídeo con el texto antiguo.
+    for (const otro of f.invalida) if (otro in valores) { delete valores[otro]; limpiar[otro]?.(); delete heredado[c.id]; }
+    cambia();
+  };
   const actual = valores[f.nombre];
   const cuerpo = [];
   if (f.ui === "imagen" || f.ui === "audio") {
@@ -75,12 +83,15 @@ function campo(c, f, valores, cambia) {
       } catch (e) { aviso.className = "error"; aviso.textContent = e.message; }
     });
     pintar();
+    limpiar[f.nombre] = () => { url.value = archivo.value = ""; aviso.className = ""; aviso.textContent = "Descartado, porque has cambiado los datos de los que salía."; pintar(); };
     cuerpo.push(archivo, url, aviso, vista);
   } else if (f.opciones) {
     cuerpo.push(el("select", {id, onchange: e => poner(e.target.value)},
       f.opciones.map(o => el("option", {value: o, selected: o === (actual ?? f.defecto)}, o))));
   } else if (f.ui === "texto") {
-    cuerpo.push(el("textarea", {id, maxLength: f.maximo ?? 5000, value: actual || "", oninput: e => poner(e.target.value)}));
+    const area = el("textarea", {id, maxLength: f.maximo ?? 5000, value: actual || "", oninput: e => poner(e.target.value)});
+    limpiar[f.nombre] = () => { area.value = ""; };
+    cuerpo.push(area);
   } else {
     const num = f.tipo === "number" || f.tipo === "integer";
     cuerpo.push(el("input", {id, type: num ? "number" : "text", step: "any", value: actual ?? f.defecto ?? "",
@@ -109,7 +120,7 @@ function playground(c) {
 
   function formulario() {
     const avanzados = c.entrada.filter(f => f.avanzado);
-    const crear = f => campo(c, f, valores, estimar);
+    const limpiar = {}, crear = f => campo(c, f, valores, estimar, limpiar);
     cuerpo.replaceChildren(...c.entrada.filter(f => !f.avanzado).map(crear),
       avanzados.length ? el("details", {open: avanzados.some(f => f.nombre in valores && valores[f.nombre] !== f.defecto)},
         el("summary", {}, "Más opciones"), el("div", {className: "panel"}, avanzados.map(crear))) : "");
@@ -142,7 +153,7 @@ function playground(c) {
         if (!confirm(`Esta generación gasta saldo de fal.ai: ${usd(n)}. ¿Seguimos?`)) { boton.disabled = false; return; }
       }
       const p = await pedir(`/${c.id}`, {json: valores});
-      marcha[c.id] = {estado: p, entrada: {...valores}};
+      marcha[c.id] = {estado: p, entrada: {...valores}, heredado: heredado[c.id]};
       seguir();
     } catch (e) { error.textContent = e.message; boton.disabled = false; }
   }
@@ -169,7 +180,9 @@ function playground(c) {
 
   function pintar(m) {
     const {estado, salida, error: fallo} = m, activa = estado.status !== "COMPLETED" && !fallo;
-    const aprovechar = salida?.audio && !salida.video && c.entrada.some(f => f.nombre === "speech_audio_url");
+    const seguirCon = salida && c.continuaciones.find(k => salida[k.tiene] && !salida[k.falta]);
+    const textos = c.salida.filter(f => f.tipo === "string" && !f.nombre.includes("."))
+      .map(f => [f.nombre, salida?.[f.nombre] ?? m.heredado?.[f.nombre]]).filter(([, t]) => t);
     resultado.replaceChildren(...[
       el("div", {className: "fila entre"}, el("h2", {}, "Resultado"),
         activa && el("button", {onclick: async e => { e.target.disabled = true; try { await pedir(estado.cancel_url, {method: "PUT"}); } catch { /* ya había terminado */ } }}, "Cancelar")),
@@ -178,24 +191,31 @@ function playground(c) {
       fallo && el("p", {className: "error", role: "alert"}, fallo),
       salida?.video && el("video", {src: salida.video.url, controls: true, playsInline: true}),
       salida?.audio && el("audio", {src: salida.audio.url, controls: true}),
-      salida && Object.keys(salida).length > 0 && el("p", {className: "suave"}, estado.simulated ? "Resultado simulado: no se ha gastado nada y el audio es silencio."
+      textos.map(([n, t]) => el("div", {className: "seccion"}, el("div", {className: "fila entre"}, el("h3", {}, el("code", {}, n)), copiar(t)), el("p", {className: "texto"}, t))),
+      salida && Object.keys(salida).length > 0 && el("p", {className: "suave"}, estado.simulated ? "Resultado simulado: no se ha gastado nada."
         : [salida.duration && `${salida.duration.toFixed(1).replace(".", ",")} s de audio`, salida.estimated_cost_usd != null && usd(salida.estimated_cost_usd)].filter(Boolean).join(" · ")),
       el("div", {className: "fila"},
-        aprovechar && el("button", {onclick: () => {
-          Object.assign(valores, {speech_audio_url: salida.audio.url, text: m.entrada.text, stop_after: "video"});
-          ver(vista); estimar(); document.getElementById(valores.image_url ? "campo-text" : "campo-image_url")?.focus();
-        }}, "Usar esta voz para el vídeo"),
+        seguirCon && el("button", {onclick: () => {
+          for (const [k, r] of Object.entries(seguirCon.copiar)) {
+            const v = ruta({entrada: m.entrada, salida}, r);
+            if (v == null) delete valores[k]; else valores[k] = v;
+          }
+          Object.assign(valores, seguirCon.fijar);
+          heredado[c.id] = Object.fromEntries(textos);
+          ver(vista); estimar();
+          document.getElementById("campo-" + (valores.stop_after === "video" && !valores.image_url ? "image_url" : Object.keys(seguirCon.copiar)[0]))?.focus();
+        }}, seguirCon.texto),
         salida?.video && el("a", {className: "boton", href: salida.video.url, target: "_blank", rel: "noreferrer"}, "Abrir el vídeo")),
       el("details", {}, el("summary", {}, "Registro y respuesta"),
         el("pre", {}, (estado.logs || []).map(l => `${l.timestamp.slice(11, 19)}  ${l.message}`).join("\n") + (salida ? "\n\n" + JSON.stringify(salida, null, 2) : ""))),
-    ].filter(Boolean));
+    ].flat().filter(Boolean));
   }
 
   resultado.append(el("h2", {}, "Resultado"), linea(c), el("p", {className: "suave"}, "Aquí verás avanzar cada modelo y, al final, el vídeo."));
   const nodo = el("div", {className: "dos"},
     el("section", {className: "panel"}, el("div", {className: "fila entre"}, el("h2", {}, "Entrada"), el("div", {className: "fila"}, botones)),
       cuerpo, error, coste, el("div", {className: "fila"},
-        el("button", {onclick: () => { for (const k of Object.keys(valores)) delete valores[k]; ver(vista); estimar(); }}, "Vaciar"), boton),
+        el("button", {onclick: () => { for (const k of Object.keys(valores)) delete valores[k]; delete heredado[c.id]; ver(vista); estimar(); }}, "Vaciar"), boton),
       el("small", {className: "suave"}, "Usa solo tu cara y tu voz, o las de alguien que te haya dado permiso.")),
     resultado);
   ver("formulario"); estimar();
@@ -205,12 +225,16 @@ function playground(c) {
 
 // ---------- API ----------
 
-function bloque(titulo, texto) {
+function copiar(texto) {
   const b = el("button", {onclick: async () => {
     try { await navigator.clipboard.writeText(texto); b.textContent = "Copiado"; } catch { b.textContent = "Selecciona el texto y cópialo"; }
     setTimeout(() => b.textContent = "Copiar", 1500);
   }}, "Copiar");
-  return el("div", {className: "seccion"}, el("div", {className: "fila entre"}, el("h3", {}, titulo), b), el("pre", {}, texto));
+  return b;
+}
+
+function bloque(titulo, texto) {
+  return el("div", {className: "seccion"}, el("div", {className: "fila entre"}, el("h3", {}, titulo), copiar(texto)), el("pre", {}, texto));
 }
 
 function tabla(campos, conDefecto) {
@@ -287,10 +311,10 @@ curl ${url}/requests/REQUEST_ID`;
 function ejemplos(c) {
   return el("div", {className: "ejemplos"}, c.ejemplos.map(e => el("article", {className: "panel"},
     e.salida?.video ? el("video", {src: e.salida.video.url, controls: true}) : esEnlace(e.entrada.image_url) && el("img", {src: e.entrada.image_url, alt: "Foto de entrada del ejemplo", loading: "lazy"}),
-    el("h2", {}, e.titulo), el("p", {}, e.descripcion), el("p", {className: "suave"}, `«${e.entrada.text}»`),
+    el("h2", {}, e.titulo), el("p", {}, e.descripcion), el("p", {className: "suave"}, `«${e.entrada.text ?? e.entrada.story}»`),
     e.falta.length > 0 && el("p", {}, "Tienes que añadir: ", el("code", {}, e.falta.join(", "))),
     !e.salida && el("p", {className: "suave"}, "Todavía sin resultado guardado."),
-    el("div", {}, el("a", {className: "boton", href: `#/${c.id}`, onclick: () => { borradores[c.id] = {...e.entrada}; }}, "Abrir en el Playground")))));
+    el("div", {}, el("a", {className: "boton", href: `#/${c.id}`, onclick: () => { borradores[c.id] = {...e.entrada}; delete heredado[c.id]; }}, "Abrir en el Playground")))));
 }
 
 function portada() {

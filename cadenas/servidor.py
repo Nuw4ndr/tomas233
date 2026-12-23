@@ -1,5 +1,6 @@
 """API HTTP y web. Cada cadena se usa igual que un modelo en la cola de fal.ai."""
 
+import dataclasses
 import inspect
 import json
 from pathlib import Path
@@ -41,6 +42,7 @@ def describir_campos(modelo, prefijo="") -> list[dict[str, Any]]:
                 "descripcion": prop.get("description", ""),
                 "ui": prop.get("ui"),
                 "avanzado": prop.get("avanzado", False),
+                "invalida": prop.get("invalida", []),
             }
         )
         if ref:
@@ -68,6 +70,7 @@ def _ficha(cadena: Cadena) -> dict[str, Any]:
         ],
         "entrada": describir_campos(cadena.Entrada),
         "salida": describir_campos(cadena.Salida),
+        "continuaciones": [dataclasses.asdict(c) for c in cadena.continuaciones],
         "ejemplos": json.loads(ejemplos.read_text(encoding="utf-8")),
     }
 

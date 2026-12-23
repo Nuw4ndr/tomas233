@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from .base import Cancelada, ErrorCadena
+from .base import Cancelada, ErrorCadena, SinAcceso
 from .modelos import MODELOS
 
 ESPERA_MAXIMA_EN_COLA = 600  # segundos
@@ -24,6 +24,11 @@ class Proveedor(Protocol):
         cancelar: threading.Event,
         log: Callable[[str], None],
     ) -> dict[str, Any]: ...
+
+
+def traducir(error: Exception, modelo: str) -> ErrorCadena:
+    sin_acceso = getattr(error, "status_code", None) in (401, 402, 403)
+    return (SinAcceso if sin_acceso else ErrorCadena)(explicar(error, modelo))
 
 
 def explicar(error: Exception, modelo: str) -> str:
@@ -57,7 +62,7 @@ class Fal:
                 datos, tipo, nombre, lifecycle=self._fal.StorageSettings(expires_in="1h")
             )
         except Exception as e:
-            raise ErrorCadena(explicar(e, "la subida de archivos")) from e
+            raise traducir(e, "la subida de archivos") from e
 
     def llamar(self, modelo, argumentos, cancelar, log):
         try:
@@ -82,7 +87,7 @@ class Fal:
         except ErrorCadena:
             raise
         except Exception as e:
-            raise ErrorCadena(explicar(e, modelo)) from e
+            raise traducir(e, modelo) from e
 
 
 class Simulado:

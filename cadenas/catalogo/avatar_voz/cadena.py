@@ -4,96 +4,40 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from ...base import Archivo, Cadena, ErrorCadena, Paso
-from ...modelos import coste_avatar_turbo, coste_voz_turbo, duracion_estimada
-
-URL = r"^https?://\S+$"
-
-Idioma = Literal[
-    "ar", "be", "bg", "ca", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fr", "he",
-    "hi", "hr", "hu", "id", "it", "ja", "ko", "mk", "ms", "nl", "pl", "pt", "ro", "ru",
-    "sk", "sl", "sr", "sv", "ta", "th", "tl", "tr", "uk", "vi", "zh",
-]  # fmt: skip
-Voz = Literal[
-    "Jonah", "Nadine", "Tabitha", "Soren", "Elowen", "Vincent", "Jocelyn", "Marielle",
-    "Corinne", "Lucian", "Kieran", "Hugh", "Noelle", "Bram", "Ewan", "Iona", "Cecily",
-    "Simon", "Weston", "Felicity", "Gareth", "Rory", "Meredith", "Sabrina",
-]  # fmt: skip
+from ... import heygen as hg
+from ...base import Archivo, Cadena, Continuacion, Paso
+from ...modelos import coste_voz_turbo, duracion_estimada
 
 
 class Entrada(BaseModel):
-    image_url: str | None = Field(
-        None,
-        pattern=URL,
-        description="Foto de la persona, con la cara visible. El vídeo sale con la forma de "
-        "la foto. Obligatoria, salvo con stop_after=voice.",
-        json_schema_extra={"ui": "imagen"},
-    )
+    image_url: hg.Imagen = None
     text: str | None = Field(
         None,
         min_length=1,
         max_length=1000,
         description="Lo que dirá el avatar. Obligatorio, salvo si envías speech_audio_url.",
-        json_schema_extra={"ui": "texto"},
+        json_schema_extra={"ui": "texto"} | hg.CAMBIA_VOZ,
     )
-    reference_audio_url: str | None = Field(
-        None,
-        pattern=URL,
-        description="Muestra de la voz que se clona, con una sola persona hablando. "
-        "Solo se usan los 3 primeros minutos. "
-        "Sin muestra se usa la voz de catálogo de voice.",
-        json_schema_extra={"ui": "audio"},
-    )
-    language: Idioma = Field("es", description="Idioma del texto.")
+    reference_audio_url: hg.Muestra = None
+    language: hg.Idioma = "es"
     stop_after: Literal["voice", "video"] = Field(
         "video",
         description="Con voice, la cadena para tras generar el audio: sirve para escucharlo "
         "por céntimos antes de pagar el vídeo.",
     )
-    resolution: Literal["1080p", "2k"] = Field(
-        "1080p", description="Resolución del vídeo. En 2k cuesta un 75 % más."
-    )
-    voice: Voz = Field(
-        "Jonah",
-        description="Voz de catálogo de HeyGen. Se ignora si hay muestra de voz.",
-        json_schema_extra={"avanzado": True},
-    )
+    resolution: hg.Resolucion = "1080p"
+    voice: hg.Voz = "Jonah"
     speech_audio_url: str | None = Field(
         None,
-        pattern=URL,
+        pattern=hg.URL,
         description="Audio ya generado. Si lo envías, la cadena se salta la voz y va directa "
         "al vídeo; text solo se usa para estimar el coste.",
-        json_schema_extra={"ui": "audio", "avanzado": True},
+        json_schema_extra={"ui": "audio"} | hg.AVANZADO,
     )
-    motion_prompt: str | None = Field(
-        None,
-        max_length=1200,
-        description="Indicaciones de gestos y expresión, por ejemplo: natural hand gestures, "
-        "friendly expression.",
-        json_schema_extra={"ui": "texto", "avanzado": True},
-    )
-    motion_expressiveness: Literal["default", "less"] = Field(
-        "default",
-        description="Con less, los gestos son menos y más pequeños. Si choca con motion_prompt, "
-        "manda motion_prompt.",
-        json_schema_extra={"avanzado": True},
-    )
-    expressiveness_boost: float = Field(
-        1.0,
-        ge=0,
-        le=1,
-        description="Expresividad de la voz, de 0 a 1.",
-        json_schema_extra={"avanzado": True},
-    )
-    max_cost_usd: float = Field(
-        1.5,
-        gt=0,
-        le=20,
-        description="Tope de gasto estimado. Se comprueba al empezar y otra vez con la "
-        "duración real del audio, antes del vídeo. No protege si envías speech_audio_url "
-        "sin text, porque no se conoce la duración.",
-        json_schema_extra={"avanzado": True},
-    )
+    motion_prompt: hg.Gestos = None
+    motion_expressiveness: hg.CantidadGestos = "default"
+    expressiveness_boost: hg.Expresividad = 1.0
+    max_cost_usd: hg.Tope = 1.5
 
     @model_validator(mode="after")
     def _combinaciones(self):
@@ -123,12 +67,21 @@ class AvatarVoz(Cadena):
         "el avatar dice el texto con esa voz."
     )
     precio = (
-        "Unos 0,05 USD por segundo de vídeo a 1080p, en segundos enteros, más menos de un céntimo de voz. "
-        "Un clip de 8 s cuesta unos 0,40 USD."
+        "Unos 0,05 USD por segundo de vídeo a 1080p, en segundos enteros, más menos de un "
+        "céntimo de voz. Un clip de 8 s cuesta unos 0,40 USD."
     )
     pasos = [
-        Paso("voz", "Clonar la voz y decir el texto", "heygen/heygen-voice/turbo"),
-        Paso("video", "Animar la foto con ese audio", "heygen/avatar-6/turbo/image-to-video"),
+        Paso("voz", "Clonar la voz y decir el texto", hg.VOZ),
+        Paso("video", "Animar la foto con ese audio", hg.AVATAR),
+    ]
+    continuaciones = [
+        Continuacion(
+            "Usar esta voz para el vídeo",
+            tiene="audio",
+            falta="video",
+            copiar={"speech_audio_url": "salida.audio.url", "text": "entrada.text"},
+            fijar={"stop_after": "video"},
+        )
     ]
     Entrada = Entrada
     Salida = Salida
@@ -138,60 +91,24 @@ class AvatarVoz(Cadena):
             return None
         coste = 0.0 if entrada.speech_audio_url else coste_voz_turbo(entrada.text)
         if entrada.stop_after == "video":
-            coste += coste_avatar_turbo(duracion_estimada(entrada.text), entrada.resolution)
+            coste += hg.coste_video(duracion_estimada(entrada.text), entrada)
         return round(coste, 4)
 
     def ejecutar(self, entrada: Entrada, ctx) -> Salida:
-        self._comprobar_tope(self.estimar(entrada), entrada)
-        duracion, coste = None, 0.0
-
+        hg.comprobar_tope(self.estimar(entrada), entrada.max_cost_usd)
         if entrada.speech_audio_url:
             ctx.saltar("voz")
             audio = Archivo(url=entrada.speech_audio_url)
-            coste = None
-        else:
-            args = {
-                "text": entrada.text,
-                "language": entrada.language,
-                "expressiveness_boost": entrada.expressiveness_boost,
-            }
-            if entrada.reference_audio_url:
-                args["reference_audio_url"] = entrada.reference_audio_url
-            else:
-                args["voice"] = entrada.voice
-            voz = ctx.llamar("voz", args)
-            audio, duracion = Archivo(**voz["audio"]), voz.get("duration")
-            coste = coste_voz_turbo(entrada.text)
-            ctx.parcial(audio=audio.model_dump(), duration=duracion)
+            return Salida(audio=audio, video=hg.animar(ctx, "video", audio, entrada))
 
+        audio, duracion, coste = hg.decir(ctx, "voz", entrada.text, entrada)
+        video = None
         if entrada.stop_after == "voice":
             ctx.saltar("video")
-            return Salida(audio=audio, duration=duracion, estimated_cost_usd=round(coste, 4))
-
-        if duracion is not None:
-            coste += coste_avatar_turbo(duracion, entrada.resolution)
-            self._comprobar_tope(coste, entrada)
-        args = {
-            "image_url": entrada.image_url,
-            "audio_url": audio.url,
-            "resolution": entrada.resolution,
-            "motion_expressiveness": entrada.motion_expressiveness,
-        }
-        if entrada.motion_prompt:
-            args["motion_prompt"] = entrada.motion_prompt
-        video = ctx.llamar("video", args)
-
+        else:
+            coste += hg.coste_video(duracion, entrada)
+            hg.comprobar_tope(coste, entrada.max_cost_usd)
+            video = hg.animar(ctx, "video", audio, entrada)
         return Salida(
-            video=Archivo(**video["video"]),
-            audio=audio,
-            duration=duracion,
-            estimated_cost_usd=None if coste is None else round(coste, 4),
+            video=video, audio=audio, duration=duracion, estimated_cost_usd=round(coste, 4)
         )
-
-    @staticmethod
-    def _comprobar_tope(coste: float | None, entrada: Entrada):
-        if coste is not None and coste > entrada.max_cost_usd:
-            raise ErrorCadena(
-                f"El coste estimado ({coste:.2f} USD) supera el tope de "
-                f"{entrada.max_cost_usd:.2f} USD. Acorta el texto o sube max_cost_usd."
-            )

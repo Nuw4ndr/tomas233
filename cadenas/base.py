@@ -1,7 +1,7 @@
 """Qué es una cadena y qué puede hacer mientras se ejecuta."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field
@@ -14,6 +14,10 @@ class ErrorCadena(Exception):
 class Cancelada(ErrorCadena):
     def __init__(self):
         super().__init__("La petición se ha cancelado.")
+
+
+class SinAcceso(ErrorCadena):
+    """Clave o saldo: cambiar de modelo no lo arregla."""
 
 
 class Archivo(BaseModel):
@@ -32,6 +36,17 @@ class Paso:
     modelo: str  # clave de cadenas.modelos.MODELOS
 
 
+@dataclass(frozen=True)
+class Continuacion:
+    """Botón del playground para seguir desde un resultado intermedio sin volver a pagarlo."""
+
+    texto: str
+    tiene: str  # se ofrece si la salida trae este campo...
+    falta: str  # ...y todavía no trae este otro
+    copiar: dict[str, str]  # campo de entrada -> "salida.x.y" o "entrada.x" de esa petición
+    fijar: dict[str, Any] = field(default_factory=dict)
+
+
 class Contexto(ABC):
     """Lo que la cola ofrece a una cadena en marcha."""
 
@@ -47,6 +62,10 @@ class Contexto(ABC):
     def parcial(self, **salida: Any) -> None:
         """Guarda lo ya pagado, para no perderlo si falla un paso posterior."""
 
+    @abstractmethod
+    def log(self, mensaje: str) -> None:
+        """Añade una línea al registro de la petición."""
+
 
 class Cadena(ABC):
     id: ClassVar[str]  # "propietario/nombre", como en fal.ai
@@ -54,6 +73,7 @@ class Cadena(ABC):
     descripcion: ClassVar[str]
     precio: ClassVar[str]
     pasos: ClassVar[list[Paso]]
+    continuaciones: ClassVar[list[Continuacion]] = []
     Entrada: ClassVar[type[BaseModel]]
     Salida: ClassVar[type[BaseModel]]
 

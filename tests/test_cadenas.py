@@ -1,3 +1,4 @@
+import json
 import threading
 import time
 
@@ -5,7 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from cadenas.base import Cancelada, ErrorCadena
+from cadenas.base import Cancelada, ErrorCadena, SinAcceso
 from cadenas.catalogo import CADENAS
 from cadenas.modelos import MODELOS, coste_avatar_turbo
 from cadenas.proveedores import Fal, Simulado
@@ -37,8 +38,8 @@ def cliente(proveedor):
     return TestClient(crear_app(proveedor), base_url=BASE)
 
 
-def completar(http, entrada):
-    r = http.post(RUTA, json=entrada)
+def completar(http, entrada, ruta=RUTA):
+    r = http.post(ruta, json=entrada)
     assert r.status_code == 200, r.text
     p = r.json()
     limite = time.monotonic() + 5
@@ -210,3 +211,105 @@ def test_fal_cancela_el_trabajo_en_marcha():
     with pytest.raises(Cancelada):
         fal_falso(responder).llamar(VIDEO, {}, cancelar, print)
     assert metodos[-1] == "PUT"
+
+
+def test_fal_distingue_los_problemas_de_clave_o_saldo():
+    for codigo, clase in ((401, SinAcceso), (402, SinAcceso), (404, ErrorCadena)):
+        fal = fal_falso(lambda req, c=codigo: httpx.Response(c, json={"detail": "no"}))
+        with pytest.raises(ErrorCadena) as e:
+            fal.llamar(VOZ, {}, threading.Event(), print)
+        assert type(e.value) is clase
+
+
+# --- historia-video ---
+
+HISTORIA = "/tomas233/historia-video"
+TEXTO = "openrouter/router"
+CUENTO = "Antes perdía las ideas y ahora las dicto en una nota de voz."
+
+
+class Guionista(Espia):
+    """Devuelve en orden los guiones y duraciones que se le dan. None hace fallar el modelo."""
+
+    def __init__(self, guiones, duraciones=(5.0,), error=None):
+        super().__init__()
+        self.guiones, self.duraciones, self.error = list(guiones), list(duraciones), error
+
+    def llamar(self, modelo, argumentos, cancelar, log):
+        r = super().llamar(modelo, argumentos, cancelar, log)
+        if modelo == TEXTO:
+            g = self.guiones.pop(0)
+            if g is None:
+                raise self.error or ErrorCadena("saturado")
+            return {"output": g, "usage": {"cost": 0.008}}
+        if modelo == VOZ:
+            return r | {"duration": self.duraciones.pop(0)}
+        return r
+
+    def usados(self):
+        return [m for m, _ in self.llamadas]
+
+
+def guion(texto):
+    return "```json\n" + json.dumps({"script": texto, "title": "T", "post": "P"}) + "\n```"
+
+
+def completar_en(ruta, proveedor, entrada):
+    return completar(cliente(proveedor), entrada, ruta)
+
+
+def test_historia_completa():
+    g = Guionista([guion("Hola")])
+    _, r = completar_en(HISTORIA, g, {"image_url": FOTO, "story": CUENTO})
+    s = r.json()
+    assert r.status_code == 200 and (s["script"], s["title"], s["post"]) == ("Hola", "T", "P")
+    assert g.usados() == [TEXTO, VOZ, VIDEO] and g.llamadas[1][1]["text"] == "Hola"
+    assert CUENTO in g.llamadas[0][1]["prompt"]
+    assert s["estimated_cost_usd"] == pytest.approx(0.008 + 0.25, abs=1e-3)
+
+
+def test_historia_se_acorta_una_sola_vez_y_antes_del_video():
+    g = Guionista([guion("Largo"), guion("Corto")], [15.0, 14.0])
+    _, r = completar_en(HISTORIA, g, {"image_url": FOTO, "story": CUENTO})
+    assert g.usados() == [TEXTO, VOZ, TEXTO, VOZ, VIDEO]
+    assert r.json()["script"] == "Corto" and "Largo" in g.llamadas[2][1]["prompt"]
+
+
+@pytest.mark.parametrize("primero", [None, "esto no es JSON", '{"script": ""}'])
+def test_historia_usa_el_modelo_de_reserva(primero):
+    g = Guionista([primero, guion("Hola")])
+    _, r = completar_en(HISTORIA, g, {"story": CUENTO, "stop_after": "script"})
+    assert r.json()["script"] == "Hola" and r.json()["audio"] is None
+    assert len({a["model"] for _, a in g.llamadas}) == 2
+
+
+def test_historia_sin_saldo_no_prueba_la_reserva():
+    g = Guionista([None], error=SinAcceso("sin saldo"))
+    _, r = completar_en(HISTORIA, g, {"story": CUENTO, "stop_after": "script"})
+    assert r.status_code == 422 and len(g.llamadas) == 1
+
+
+def test_historia_paso_a_paso_no_repite_pasos():
+    g = Guionista([])
+    _, r = completar_en(HISTORIA, g, {"script": "Mi guion", "story": CUENTO, "stop_after": "voice"})
+    audio = r.json()["audio"]["url"]
+    assert g.usados() == [VOZ] and g.llamadas[0][1]["text"] == "Mi guion"
+    completar_en(HISTORIA, g, {"image_url": FOTO, "script": "Mi guion", "speech_audio_url": audio})
+    assert g.usados() == [VOZ, VIDEO]
+
+
+def test_historia_respeta_el_tope():
+    g = Guionista([])
+    _, r = completar_en(HISTORIA, g, {"image_url": FOTO, "story": CUENTO, "duration_seconds": 40})
+    assert r.status_code == 422 and g.llamadas == []
+
+
+def test_continuaciones_apuntan_a_campos_que_existen():
+    for c in CADENAS:
+        campos = {"entrada": c.Entrada.model_fields, "salida": c.Salida.model_fields}
+        for k in c.continuaciones:
+            assert {k.tiene, k.falta} <= set(campos["salida"])
+            assert set(k.copiar) | set(k.fijar) <= set(campos["entrada"])
+            for origen in k.copiar.values():
+                donde, campo = origen.split(".")[:2]
+                assert campo in campos[donde]

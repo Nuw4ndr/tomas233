@@ -9,6 +9,9 @@ El objetivo es aprender a crear contenido multimedia con IA y compartir lo apren
 | Cadena | Entrada | Modelos | Coste |
 | --- | --- | --- | --- |
 | [`tomas233/avatar-voz`](cadenas/catalogo/avatar_voz/cadena.py) | Foto, texto y muestra de voz | HeyGen Voice Turbo → HeyGen Avatar 6 Turbo | Unos 0,40 USD por 8 s |
+| [`tomas233/historia-video`](cadenas/catalogo/historia_video/cadena.py) | Historia, foto y muestra de voz | Gemini 3.6 Flash → HeyGen Voice Turbo → HeyGen Avatar 6 Turbo | Unos 0,41 USD por 8 s |
+
+`historia-video` devuelve también el guion, un título y un borrador de post. Con `stop_after` se para en el guion o en la voz para revisarlos. Si Gemini 3.6 Flash falla, prueba con Gemini 3.8 Flash.
 
 ## Empezar
 
@@ -45,7 +48,7 @@ La pestaña API de cada cadena trae los campos y el código en Python, JavaScrip
 - El playground enseña el coste estimado y pide confirmación antes de gastar.
 - `max_cost_usd` corta la cadena si la estimación lo supera. Se comprueba al empezar y otra vez con la duración real del audio, antes de pagar el vídeo.
 - `stop_after: "voice"` genera solo el audio. Si convence, se envía como `speech_audio_url` y la voz no se paga dos veces.
-- Si falla el vídeo, la respuesta conserva el audio en `partial`.
+- Si falla un paso, la respuesta conserva en `partial` lo ya generado.
 - Una petición no se reenvía si fal.ai tarda en contestar, porque cada envío aceptado se cobra. `fal-client` sí puede reintentar tras un corte de conexión.
 
 Los precios están en `cadenas/modelos.py` y son para estimar. El gasto real está en el panel de fal.ai.
@@ -61,8 +64,10 @@ Los precios están en `cadenas/modelos.py` y son para estimar. El gasto real est
 
 1. Crea `cadenas/catalogo/mi_cadena/` con `cadena.py` y `ejemplos.json`, tomando `avatar_voz` como modelo.
 2. Define `Entrada` y `Salida`, la lista de `pasos`, `estimar()` y `ejecutar()`. En `ejecutar()`, llama a cada modelo con `ctx.llamar("paso", argumentos)`.
-3. Si usa un modelo nuevo, añádelo a `cadenas/modelos.py` con su precio y su simulación.
+3. Si genera voz o vídeo con HeyGen, reutiliza los campos y los pasos de `cadenas/heygen.py`. Si usa un modelo nuevo, añádelo a `cadenas/modelos.py` con su precio y su simulación.
 4. Añade la cadena a la lista de `cadenas/catalogo/__init__.py`.
+
+Si la cadena puede parar a medias, declara `continuaciones`: son los botones del playground para seguir sin pagar dos veces.
 
 El playground, la API y la documentación salen solos de esas definiciones.
 

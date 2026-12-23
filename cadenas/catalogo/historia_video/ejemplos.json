@@ -1,0 +1,40 @@
+[
+  {
+    "titulo": "Un consejo en 8 segundos",
+    "descripcion": "La cadena entera con la foto de ejemplo de fal.ai y una voz de catálogo. No tienes que preparar nada.",
+    "entrada": {
+      "image_url": "https://storage.googleapis.com/falserverless/example_inputs/omnihuman.png",
+      "story": "Antes perdía muchas ideas porque me daba pereza escribirlas. Ahora las dicto en una nota de voz mientras paseo y le pido a la IA que me las ordene. Cuando llego a casa ya tengo un borrador.",
+      "duration_seconds": 8,
+      "style": "tip",
+      "language": "es"
+    },
+    "falta": [],
+    "salida": null
+  },
+  {
+    "titulo": "Paso a paso, revisando antes de pagar",
+    "descripcion": "Empieza solo por el guion. Lo corriges, sigues con la voz y, cuando te convence, generas el vídeo.",
+    "entrada": {
+      "story": "Tomaba notas en papel en todas las reuniones y luego no encontraba nada. He empezado a grabarlas, con permiso de todos, y la IA me hace el resumen y la lista de tareas. Ahora escucho de verdad en lugar de escribir.",
+      "duration_seconds": 16,
+      "style": "tip",
+      "language": "es",
+      "stop_after": "script"
+    },
+    "falta": [],
+    "salida": null
+  },
+  {
+    "titulo": "Contar un logro a tu comunidad",
+    "descripcion": "Con tu foto y tu voz, en un clip de 16 segundos que cuesta unos 0,81 USD.",
+    "entrada": {
+      "story": "Pagaba una suscripción mensual para hacer vídeos con avatar y solo hacía dos al mes. He aprendido a unir varios modelos de IA y ahora pago solo por cada vídeo que genero.",
+      "duration_seconds": 16,
+      "style": "achievement",
+      "language": "es"
+    },
+    "falta": ["image_url", "reference_audio_url"],
+    "salida": null
+  }
+]

@@ -5,6 +5,7 @@ el gasto real está en https://fal.ai/dashboard.
 """
 
 import io
+import json
 import math
 import wave
 from collections.abc import Callable
@@ -36,6 +37,15 @@ def coste_voz_turbo(texto: str) -> float:
 def coste_avatar_turbo(segundos: float, resolucion: str = "1080p") -> float:
     """fal.ai cobra segundos enteros: 7,1 s se pagan como 8."""
     return math.ceil(segundos) * {"1080p": 0.05, "2k": 0.0875}[resolucion]
+
+
+def _simular_texto(args, guardar, url_video):
+    guion = {
+        "script": "Este es un guion simulado. Con tu clave de fal.ai, aquí verás tu historia contada en pocas frases.",
+        "title": "Título simulado",
+        "post": "Este es un post simulado. No sale de tu historia.",
+    }
+    return {"output": json.dumps(guion, ensure_ascii=False), "usage": {"cost": 0.0}}
 
 
 def _simular_voz(args, guardar, url_video):
@@ -71,6 +81,12 @@ def _simular_avatar(args, guardar, url_video):
 MODELOS = {
     m.id: m
     for m in [
+        Modelo(
+            "openrouter/router",
+            "Gemini Flash, vía OpenRouter en fal.ai",
+            "por tokens; un guion cuesta alrededor de 0,01 USD",
+            _simular_texto,
+        ),
         Modelo(
             "heygen/heygen-voice/turbo",
             "HeyGen Voice Turbo",

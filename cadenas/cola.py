@@ -54,7 +54,8 @@ class Peticion(Contexto):
             info["status"] = "FAILED"
             raise
         finally:
-            info["seconds"] = round(time.monotonic() - inicio, 1)
+            # Un paso puede llamarse más de una vez: se suma el tiempo.
+            info["seconds"] = round((info["seconds"] or 0) + time.monotonic() - inicio, 1)
         info["status"] = "COMPLETED"
         self.log(f"{MODELOS[info['model']].nombre}: listo en {info['seconds']} s")
         return resultado

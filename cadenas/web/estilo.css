@@ -75,6 +75,7 @@ table{border-collapse:collapse;width:100%}
 th,td{text-align:left;vertical-align:top;padding:11px 16px 11px 0;border-bottom:1px solid var(--linea)}
 td:last-child{min-width:240px}
 td code{white-space:nowrap}
+.texto{white-space:pre-wrap;overflow-wrap:anywhere}
 .seccion{display:grid;gap:14px}
 .ejemplos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px}
 .ejemplos .panel{align-content:start}
