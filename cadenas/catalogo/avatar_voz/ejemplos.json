@@ -1,0 +1,36 @@
+[
+  {
+    "titulo": "Primera prueba, sin preparar nada",
+    "descripcion": "Usa la foto de ejemplo de fal.ai y una voz de catálogo. Sirve para ver la cadena completa antes de usar tu cara y tu voz.",
+    "entrada": {
+      "image_url": "https://storage.googleapis.com/falserverless/example_inputs/omnihuman.png",
+      "text": "Hoy te traigo un truco muy sencillo. Cuando tengas una idea, no la escribas: díctala. Luego pide a la IA que la ordene.",
+      "language": "es",
+      "voice": "Jonah"
+    },
+    "falta": [],
+    "salida": null
+  },
+  {
+    "titulo": "Escuchar la voz antes de pagar el vídeo",
+    "descripcion": "Genera solo el audio, por menos de un céntimo. Añade una muestra de tu voz y, si te convence, sigue con el vídeo desde el resultado.",
+    "entrada": {
+      "text": "Hola, esta es una prueba de mi voz. Si suena a mí, el siguiente paso es ponerle cara.",
+      "language": "es",
+      "stop_after": "voice"
+    },
+    "falta": ["reference_audio_url"],
+    "salida": null
+  },
+  {
+    "titulo": "Tu foto, tu voz y tus gestos",
+    "descripcion": "La cadena completa, con indicaciones de movimiento. Usa una foto de cintura para arriba si quieres que se vean las manos.",
+    "entrada": {
+      "text": "Esto lo cuento yo, con mi cara y mi voz, pero no lo he grabado. Lo ha generado una cadena de dos modelos de IA.",
+      "language": "es",
+      "motion_prompt": "Natural hand gestures, slight head movements, friendly expression, relaxed posture."
+    },
+    "falta": ["image_url", "reference_audio_url"],
+    "salida": null
+  }
+]
