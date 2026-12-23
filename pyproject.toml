@@ -1,0 +1,23 @@
+[project]
+name = "tomas233"
+version = "0.1.0"
+description = "Cadenas de generación de vídeo con IA: varios modelos detrás de una sola API"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["fal-client>=1.1", "fastapi>=0.115", "uvicorn>=0.30"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["cadenas*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.json", "web/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
